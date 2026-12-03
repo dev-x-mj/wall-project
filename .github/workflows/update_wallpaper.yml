@@ -9,6 +9,7 @@ on:
     paths:
       - "config.json"
       - "scraper_wallpaper.py"
+      - "requirements.txt"
   workflow_dispatch:
 
 permissions:
@@ -26,8 +27,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Instalar dependencias
-        run: pip install -r requirements.txt
+      - name: Instalar dependencias y Chromium
+        run: |
+          pip install -r requirements.txt
+          playwright install chromium --with-deps
 
       - name: Ejecutar scraper y generar current.webp
         run: python scraper_wallpaper.py
