@@ -1,22 +1,32 @@
 [
   {
-    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_1.jpg",
-    "title": "Wallpaper 1"
+    "location": "4kwallpapers",
+    "title": "Wallpaper 1",
+    "author": "wall-project",
+    "url_img": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796342379_1.jpg"
   },
   {
-    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_2.jpg",
-    "title": "Wallpaper 2"
+    "location": "4kwallpapers",
+    "title": "Wallpaper 2",
+    "author": "wall-project",
+    "url_img": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796342379_2.jpg"
   },
   {
-    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_3.jpg",
-    "title": "Wallpaper 3"
+    "location": "4kwallpapers",
+    "title": "Wallpaper 3",
+    "author": "wall-project",
+    "url_img": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796342379_3.jpg"
   },
   {
-    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_4.jpg",
-    "title": "Wallpaper 4"
+    "location": "4kwallpapers",
+    "title": "Wallpaper 4",
+    "author": "wall-project",
+    "url_img": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796342379_4.jpg"
   },
   {
-    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_5.jpg",
-    "title": "Wallpaper 5"
+    "location": "4kwallpapers",
+    "title": "Wallpaper 5",
+    "author": "wall-project",
+    "url_img": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796342379_5.jpg"
   }
 ]
