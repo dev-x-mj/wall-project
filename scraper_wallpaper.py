@@ -1,18 +1,20 @@
+import glob
 from io import BytesIO
 import json
 import os
 import random
 import re
+import time
 from urllib.parse import quote, urljoin
 from bs4 import BeautifulSoup
 import cloudscraper
 from PIL import Image, ImageOps
-import time
 
 CONFIG_FILE = "config.json"
-OUTPUT_FILE = "current.webp"
-STATE_FILE = "last_url.txt"
+STATE_FILE = "last_urls.json"
+PLAYLIST_FILE = "playlist.json"
 TARGET_SIZE = (1920, 1080)
+BATCH_SIZE = 5
 
 
 def load_config():
@@ -46,7 +48,7 @@ def get_wallpaper_candidates(scraper, category_url):
             if full_url not in candidates:
                 candidates.append(full_url)
 
-    return candidates[:20]
+    return candidates[:30]
 
 
 def extract_direct_image_url(scraper, page_url):
@@ -85,7 +87,7 @@ def download_image_bytes(scraper, img_url, referer):
         if resp.status_code == 200 and resp.headers.get("Content-Type", "").startswith("image/"):
             return resp.content
 
-    raise RuntimeError(f"No se pudo descargar la imagen desde ninguna ruta: {img_url}")
+    return None
 
 
 def main():
@@ -100,40 +102,83 @@ def main():
     if not candidates:
         raise RuntimeError("No se encontraron wallpapers en la URL proporcionada.")
 
-    last_page = ""
+    previous_urls = set()
     if os.path.exists(STATE_FILE):
         with open(STATE_FILE, "r", encoding="utf-8") as f:
-            last_page = f.readline().strip()
+            try:
+                previous_urls = set(json.load(f))
+            except Exception:
+                previous_urls = set()
 
-    available = [c for c in candidates if c != last_page] or candidates
-    chosen_page = random.choice(available)
+    fresh_pool = [c for c in candidates if c not in previous_urls]
+    if len(fresh_pool) < BATCH_SIZE:
+        fresh_pool = candidates[:]
 
-    img_url = extract_direct_image_url(scraper, chosen_page)
-    if not img_url:
-        raise RuntimeError(f"No se pudo extraer la imagen directa desde {chosen_page}")
+    random.shuffle(fresh_pool)
 
-    img_bytes = download_image_bytes(scraper, img_url, chosen_page)
+    # Limpia las imágenes .webp del lote anterior para no acumular peso
+    for old_file in glob.glob("w_*.webp") + ["current.webp"]:
+        if os.path.exists(old_file):
+            os.remove(old_file)
 
-    with Image.open(BytesIO(img_bytes)) as img:
-        if img.height > img.width:
-            raise RuntimeError("La imagen descargada es vertical; omitiendo actualización.")
-        img = img.convert("RGB")
-        resized = ImageOps.fit(img, TARGET_SIZE, method=Image.Resampling.LANCZOS)
-        resized.save(OUTPUT_FILE, "WEBP", quality=85, method=6)
+    batch_id = int(time.time())
+    saved_files = []
+    used_pages = []
 
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        f.write(f"{chosen_page}\n{img_url}\n")
-        # Dentro de main(), después de guardar STATE_FILE:
-    timestamp = int(time.time())
-    playlist_data = [
-        {
-            "url": f"https://raw.githubusercontent.com/dev-x-mj/wall-project/main/current.webp?v={timestamp}"
+    for page_url in fresh_pool:
+        if len(saved_files) >= BATCH_SIZE:
+            break
+
+        try:
+            img_url = extract_direct_image_url(scraper, page_url)
+            if not img_url:
+                continue
+
+            img_bytes = download_image_bytes(scraper, img_url, page_url)
+            if not img_bytes:
+                continue
+
+            with Image.open(BytesIO(img_bytes)) as img:
+                if img.height > img.width:
+                    continue
+                img = img.convert("RGB")
+                resized = ImageOps.fit(img, TARGET_SIZE, method=Image.Resampling.LANCZOS)
+                filename = f"w_{batch_id}_{len(saved_files) + 1}.webp"
+                resized.save(filename, "WEBP", quality=85, method=6)
+
+            saved_files.append(filename)
+            used_pages.append(page_url)
+            print(f"[{len(saved_files)}/{BATCH_SIZE}] Guardado: {filename}")
+        except Exception as e:
+            print(f"Omitiendo {page_url}: {e}")
+
+    if not saved_files:
+        raise RuntimeError("No se pudo descargar ninguna imagen válida en este lote.")
+
+    # Formato JSON estilo Reddit compatible con el parser nativo de Projectivy
+    base_raw = "https://raw.githubusercontent.com/dev-x-mj/wall-project/main"
+    playlist_data = {
+        "data": {
+            "children": [
+                {
+                    "data": {
+                        "url": f"{base_raw}/{fname}",
+                        "post_hint": "image",
+                        "over_18": False,
+                    }
+                }
+                for fname in saved_files
+            ]
         }
-    ]
-    with open("playlist.json", "w", encoding="utf-8") as f:
+    }
+
+    with open(PLAYLIST_FILE, "w", encoding="utf-8") as f:
         json.dump(playlist_data, f, indent=2)
 
-    print(f"current.webp y playlist.json actualizados (v={timestamp}).")
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(used_pages, f, indent=2)
+
+    print(f"Lote completado con {len(saved_files)} imágenes en {PLAYLIST_FILE}.")
 
 
 if __name__ == "__main__":
