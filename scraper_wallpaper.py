@@ -117,9 +117,9 @@ def main():
     random.shuffle(fresh_pool)
 
     # Limpia las imágenes .webp del lote anterior para no acumular peso
-    for old_file in glob.glob("w_*.webp") + ["current.webp"]:
+    for old_file in glob.glob("w_*.jpg") + glob.glob("w_*.webp") + ["current.webp", "current.jpg"]:
         if os.path.exists(old_file):
-            os.remove(old_file)
+             os.remove(old_file)
 
     batch_id = int(time.time())
     saved_files = []
@@ -143,8 +143,8 @@ def main():
                     continue
                 img = img.convert("RGB")
                 resized = ImageOps.fit(img, TARGET_SIZE, method=Image.Resampling.LANCZOS)
-                filename = f"w_{batch_id}_{len(saved_files) + 1}.webp"
-                resized.save(filename, "WEBP", quality=85, method=6)
+                filename = f"w_{batch_id}_{len(saved_files) + 1}.jpg"
+                resized.save(filename, "JPEG", quality=85, optimize=True)
 
             saved_files.append(filename)
             used_pages.append(page_url)
