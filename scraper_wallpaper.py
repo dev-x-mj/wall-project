@@ -97,7 +97,15 @@ def main():
         raise RuntimeError(f"No se pudo extraer la imagen directa desde {chosen_page}")
 
     print(f"Descargando: {img_url}")
-    img_resp = scraper.get(img_url, timeout=30)
+    headers = {"Referer": chosen_page}
+    img_resp = scraper.get(img_url, headers=headers, timeout=30)
+
+    # Si GitHub Actions recibe 403 en el archivo binario, descarga vía proxy abierto wsrv.nl
+    if img_resp.status_code == 403:
+        proxy_img_url = f"https://wsrv.nl/?url={img_url}&w=1920&h=1080&fit=cover&output=webp&q=85"
+        print(f"Usando proxy de imagen: {proxy_img_url}")
+        img_resp = scraper.get(proxy_img_url, timeout=30)
+
     img_resp.raise_for_status()
 
     with Image.open(BytesIO(img_resp.content)) as img:
@@ -111,7 +119,6 @@ def main():
         f.write(f"{chosen_page}\n{img_url}\n")
 
     print("current.webp actualizado correctamente en 1920x1080.")
-
 
 if __name__ == "__main__":
     main()
