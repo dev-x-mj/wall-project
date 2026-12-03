@@ -6,6 +6,7 @@ import re
 from urllib.parse import urljoin
 from PIL import Image, ImageOps
 from playwright.sync_api import sync_playwright
+from playwright_stealth import Stealth
 
 CONFIG_FILE = "config.json"
 OUTPUT_FILE = "current.webp"
@@ -29,20 +30,30 @@ def main():
         with open(STATE_FILE, "r", encoding="utf-8") as f:
             last_page = f.readline().strip()
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+    with Stealth().use_sync(sync_playwright()) as p:
+        browser = p.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+        )
         context = browser.new_context(
             user_agent=(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             ),
             viewport={"width": 1920, "height": 1080},
+            locale="en-US",
         )
         page = context.new_page()
 
         print(f"Abriendo galería: {category_url}")
         page.goto(category_url, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_timeout(3000)
+
+        # Espera a que Cloudflare resuelva el challenge y aparezcan los enlaces de wallpapers
+        try:
+            page.wait_for_selector("a[href*='-']", timeout=15000)
+            page.wait_for_timeout(2000)
+        except Exception:
+            print(f"Título actual de la página: {page.title()}")
 
         hrefs = page.eval_on_selector_all("a[href]", "els => els.map(e => e.getAttribute('href'))")
         candidates = []
@@ -54,14 +65,14 @@ def main():
                         candidates.append(full_url)
 
         if not candidates:
-            raise RuntimeError("No se encontraron wallpapers en la galería.")
+            raise RuntimeError(f"No se encontraron wallpapers (Título: {page.title()}).")
 
         available = [c for c in candidates[:20] if c != last_page] or candidates[:20]
         chosen_page = random.choice(available)
 
         print(f"Abriendo ficha: {chosen_page}")
         page.goto(chosen_page, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_timeout(2000)
+        page.wait_for_selector("a[href*='/images/wallpapers/']", timeout=15000)
 
         img_hrefs = page.eval_on_selector_all(
             "a[href*='/images/wallpapers/']", "els => els.map(e => e.getAttribute('href'))"
