@@ -155,15 +155,20 @@ def main():
     if not saved_files:
         raise RuntimeError("No se pudo descargar ninguna imagen válida en este lote.")
 
-   # Formato JSON plano compatible con el plugin Overflight de Projectivy
+# Formato JSON oficial de Overflight para imágenes estáticas
     base_raw = "https://raw.githubusercontent.com/dev-x-mj/wall-project/main"
     playlist_data = [
         {
-            "url": f"{base_raw}/{fname}",
+            "location": "4kwallpapers",
             "title": f"Wallpaper {idx + 1}",
+            "author": "wall-project",
+            "url_img": f"{base_raw}/{fname}",
         }
         for idx, fname in enumerate(saved_files)
     ]
+
+    with open(PLAYLIST_FILE, "w", encoding="utf-8") as f:
+        json.dump(playlist_data, f, indent=2)
 
     with open(PLAYLIST_FILE, "w", encoding="utf-8") as f:
         json.dump(playlist_data, f, indent=2)
