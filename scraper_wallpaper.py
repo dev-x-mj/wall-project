@@ -7,6 +7,7 @@ from urllib.parse import quote, urljoin
 from bs4 import BeautifulSoup
 import cloudscraper
 from PIL import Image, ImageOps
+import time
 
 CONFIG_FILE = "config.json"
 OUTPUT_FILE = "current.webp"
@@ -122,8 +123,17 @@ def main():
 
     with open(STATE_FILE, "w", encoding="utf-8") as f:
         f.write(f"{chosen_page}\n{img_url}\n")
+        # Dentro de main(), después de guardar STATE_FILE:
+    timestamp = int(time.time())
+    playlist_data = [
+        {
+            "url": f"https://raw.githubusercontent.com/dev-x-mj/wall-project/main/current.webp?v={timestamp}"
+        }
+    ]
+    with open("playlist.json", "w", encoding="utf-8") as f:
+        json.dump(playlist_data, f, indent=2)
 
-    print("current.webp actualizado correctamente en 1920x1080.")
+    print(f"current.webp y playlist.json actualizados (v={timestamp}).")
 
 
 if __name__ == "__main__":
