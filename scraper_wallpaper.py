@@ -3,10 +3,10 @@ import json
 import os
 import random
 import re
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
+from bs4 import BeautifulSoup
+import cloudscraper
 from PIL import Image, ImageOps
-from playwright.sync_api import sync_playwright
-from playwright_stealth import Stealth
 
 CONFIG_FILE = "config.json"
 OUTPUT_FILE = "current.webp"
@@ -21,89 +21,97 @@ def load_config():
         return json.load(f)
 
 
+def fetch_html(scraper, url):
+    resp = scraper.get(url, timeout=25)
+    if resp.status_code == 403:
+        resp = scraper.get(f"https://r.jina.ai/{url}", timeout=25)
+    resp.raise_for_status()
+    return resp.text
+
+
+def get_wallpaper_candidates(scraper, category_url):
+    html = fetch_html(scraper, category_url)
+    matches = re.findall(r"https?://4kwallpapers\.com/[^\s\"'<>)]+-\d+\.html", html)
+    if not matches:
+        soup = BeautifulSoup(html, "html.parser")
+        for a in soup.select("a[href]"):
+            href = a["href"]
+            if re.search(r"-\d+\.html$", href):
+                matches.append(urljoin(category_url, href))
+
+    candidates = []
+    for full_url in matches:
+        if "iphone" not in full_url.lower() and "vertical" not in full_url.lower():
+            if full_url not in candidates:
+                candidates.append(full_url)
+
+    return candidates[:20]
+
+
+def extract_direct_image_url(scraper, page_url):
+    html = fetch_html(scraper, page_url)
+    direct_links = re.findall(
+        r"https?://4kwallpapers\.com/images/wallpapers/[^\s\"'<>)]+\.(?:jpg|jpeg|png)",
+        html,
+        flags=re.IGNORECASE,
+    )
+    if not direct_links:
+        soup = BeautifulSoup(html, "html.parser")
+        for a in soup.select("a[href*='/images/wallpapers/']"):
+            img_url = urljoin(page_url, a["href"])
+            if img_url.lower().endswith((".jpg", ".jpeg", ".png")):
+                direct_links.append(img_url)
+
+    for preferred in ("1920x1080", "2560x1440", "3840x2160"):
+        for link in direct_links:
+            if preferred in link:
+                return link
+
+    return direct_links[0] if direct_links else None
+
+
+def download_image_bytes(scraper, img_url, referer):
+    clean_no_scheme = re.sub(r"^https?://", "", img_url)
+    attempts = [
+        ("Directo", img_url, {"Referer": referer}),
+        ("Photon CDN", f"https://i0.wp.com/{clean_no_scheme}", {}),
+        ("DuckDuckGo Proxy", f"https://external-content.duckduckgo.com/iu/?u={quote(img_url, safe='')}", {}),
+    ]
+
+    for label, target_url, headers in attempts:
+        print(f"Intentando descarga ({label}): {target_url}")
+        resp = scraper.get(target_url, headers=headers, timeout=30)
+        if resp.status_code == 200 and resp.headers.get("Content-Type", "").startswith("image/"):
+            return resp.content
+
+    raise RuntimeError(f"No se pudo descargar la imagen desde ninguna ruta: {img_url}")
+
+
 def main():
     config = load_config()
     category_url = config.get("category_url", "https://4kwallpapers.com/celebrations/christmas/")
+
+    scraper = cloudscraper.create_scraper(
+        browser={"browser": "chrome", "platform": "windows", "mobile": False}
+    )
+
+    candidates = get_wallpaper_candidates(scraper, category_url)
+    if not candidates:
+        raise RuntimeError("No se encontraron wallpapers en la URL proporcionada.")
 
     last_page = ""
     if os.path.exists(STATE_FILE):
         with open(STATE_FILE, "r", encoding="utf-8") as f:
             last_page = f.readline().strip()
 
-    with Stealth().use_sync(sync_playwright()) as p:
-        browser = p.chromium.launch(
-            headless=True,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
-        )
-        context = browser.new_context(
-            user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-            ),
-            viewport={"width": 1920, "height": 1080},
-            locale="en-US",
-        )
-        page = context.new_page()
+    available = [c for c in candidates if c != last_page] or candidates
+    chosen_page = random.choice(available)
 
-        print(f"Abriendo galería: {category_url}")
-        page.goto(category_url, wait_until="domcontentloaded", timeout=45000)
+    img_url = extract_direct_image_url(scraper, chosen_page)
+    if not img_url:
+        raise RuntimeError(f"No se pudo extraer la imagen directa desde {chosen_page}")
 
-        # Espera a que Cloudflare resuelva el challenge y aparezcan los enlaces de wallpapers
-        try:
-            page.wait_for_selector("a[href*='-']", timeout=15000)
-            page.wait_for_timeout(2000)
-        except Exception:
-            print(f"Título actual de la página: {page.title()}")
-
-        hrefs = page.eval_on_selector_all("a[href]", "els => els.map(e => e.getAttribute('href'))")
-        candidates = []
-        for href in hrefs:
-            if href and re.search(r"-\d+\.html$", href):
-                full_url = urljoin(category_url, href)
-                if "iphone" not in full_url.lower() and "vertical" not in full_url.lower():
-                    if full_url not in candidates:
-                        candidates.append(full_url)
-
-        if not candidates:
-            raise RuntimeError(f"No se encontraron wallpapers (Título: {page.title()}).")
-
-        available = [c for c in candidates[:20] if c != last_page] or candidates[:20]
-        chosen_page = random.choice(available)
-
-        print(f"Abriendo ficha: {chosen_page}")
-        page.goto(chosen_page, wait_until="domcontentloaded", timeout=45000)
-        page.wait_for_selector("a[href*='/images/wallpapers/']", timeout=15000)
-
-        img_hrefs = page.eval_on_selector_all(
-            "a[href*='/images/wallpapers/']", "els => els.map(e => e.getAttribute('href'))"
-        )
-        direct_links = [
-            urljoin(chosen_page, h)
-            for h in img_hrefs
-            if h and h.lower().endswith((".jpg", ".jpeg", ".png"))
-        ]
-
-        img_url = None
-        for preferred in ("1920x1080", "2560x1440", "3840x2160"):
-            for link in direct_links:
-                if preferred in link:
-                    img_url = link
-                    break
-            if img_url:
-                break
-        if not img_url and direct_links:
-            img_url = direct_links[0]
-
-        if not img_url:
-            raise RuntimeError(f"No se encontró enlace de descarga en {chosen_page}")
-
-        print(f"Descargando imagen: {img_url}")
-        api_resp = context.request.get(img_url, headers={"Referer": chosen_page}, timeout=45000)
-        if not api_resp.ok:
-            raise RuntimeError(f"Error HTTP {api_resp.status} al descargar {img_url}")
-
-        img_bytes = api_resp.body()
-        browser.close()
+    img_bytes = download_image_bytes(scraper, img_url, chosen_page)
 
     with Image.open(BytesIO(img_bytes)) as img:
         if img.height > img.width:

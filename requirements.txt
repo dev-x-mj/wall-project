@@ -1,3 +1,4 @@
-playwright
-playwright-stealth
+requests
+beautifulsoup4
+cloudscraper
 Pillow

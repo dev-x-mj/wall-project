@@ -27,10 +27,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Instalar dependencias y Chromium
-        run: |
-          pip install -r requirements.txt
-          playwright install chromium --with-deps
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
 
       - name: Ejecutar scraper y generar current.webp
         run: python scraper_wallpaper.py
