@@ -1,41 +1,22 @@
-{
-  "data": {
-    "children": [
-      {
-        "data": {
-          "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796326825_1.webp",
-          "post_hint": "image",
-          "over_18": false
-        }
-      },
-      {
-        "data": {
-          "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796326825_2.webp",
-          "post_hint": "image",
-          "over_18": false
-        }
-      },
-      {
-        "data": {
-          "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796326825_3.webp",
-          "post_hint": "image",
-          "over_18": false
-        }
-      },
-      {
-        "data": {
-          "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796326825_4.webp",
-          "post_hint": "image",
-          "over_18": false
-        }
-      },
-      {
-        "data": {
-          "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796326825_5.webp",
-          "post_hint": "image",
-          "over_18": false
-        }
-      }
-    ]
+[
+  {
+    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_1.jpg",
+    "title": "Wallpaper 1"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_2.jpg",
+    "title": "Wallpaper 2"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_3.jpg",
+    "title": "Wallpaper 3"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_4.jpg",
+    "title": "Wallpaper 4"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/dev-x-mj/wall-project/main/w_1796340366_5.jpg",
+    "title": "Wallpaper 5"
   }
-}
+]
