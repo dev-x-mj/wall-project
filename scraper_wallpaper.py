@@ -6,6 +6,7 @@ import re
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 import cloudscraper
+import random   
 from PIL import Image, ImageOps
 
 CONFIG_FILE = "config.json"
@@ -19,37 +20,49 @@ def load_config():
         return json.load(f)
 
 
-def get_wallpaper_candidates(scraper, category_url):
-    resp = scraper.get(category_url, timeout=20)
+def fetch_html(scraper, url):
+    resp = scraper.get(url, timeout=25)
+    # Si GitHub Actions recibe 403 por IP de datacenter, usa el mirror de lectura
+    if resp.status_code == 403:
+        mirror_url = f"https://r.jina.ai/{url}"
+        resp = scraper.get(mirror_url, timeout=25)
     resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
+    return resp.text
+
+
+def get_wallpaper_candidates(scraper, category_url):
+    html = fetch_html(scraper, category_url)
+    # Extrae tanto enlaces HTML como URLs en texto plano/markdown del mirror
+    matches = re.findall(r"https?://4kwallpapers\.com/[^\s\"'<>)]+-\d+\.html", html)
+    if not matches:
+        soup = BeautifulSoup(html, "html.parser")
+        for a in soup.select("a[href]"):
+            href = a["href"]
+            if re.search(r"-\d+\.html$", href):
+                matches.append(urljoin(category_url, href))
 
     candidates = []
-    # Busca enlaces a páginas individuales de wallpapers dentro de la galería
-    for a in soup.select("a[href]"):
-        href = a["href"]
-        # Las fichas individuales suelen terminar en -<id>.html
-        if re.search(r"-\d+\.html$", href):
-            full_url = urljoin(category_url, href)
-            # Evitar enlaces verticales si el slug lo indica explícitamente
-            if "iphone" not in href.lower() and "vertical" not in href.lower():
-                if full_url not in candidates:
-                    candidates.append(full_url)
+    for full_url in matches:
+        if "iphone" not in full_url.lower() and "vertical" not in full_url.lower():
+            if full_url not in candidates:
+                candidates.append(full_url)
 
     return candidates[:20]
 
 
 def extract_direct_image_url(scraper, page_url):
-    resp = scraper.get(page_url, timeout=20)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
-
-    # Prioriza enlace directo 1920x1080 o 3840x2160 en /images/wallpapers/
-    direct_links = []
-    for a in soup.select("a[href*='/images/wallpapers/']"):
-        img_url = urljoin(page_url, a["href"])
-        if img_url.lower().endswith((".jpg", ".jpeg", ".png")):
-            direct_links.append(img_url)
+    html = fetch_html(scraper, page_url)
+    direct_links = re.findall(
+        r"https?://4kwallpapers\.com/images/wallpapers/[^\s\"'<>)]+\.(?:jpg|jpeg|png)",
+        html,
+        flags=re.IGNORECASE,
+    )
+    if not direct_links:
+        soup = BeautifulSoup(html, "html.parser")
+        for a in soup.select("a[href*='/images/wallpapers/']"):
+            img_url = urljoin(page_url, a["href"])
+            if img_url.lower().endswith((".jpg", ".jpeg", ".png")):
+                direct_links.append(img_url)
 
     for preferred in ("1920x1080", "2560x1440", "3840x2160"):
         for link in direct_links:
@@ -71,9 +84,13 @@ def main():
     if not candidates:
         raise RuntimeError("No se encontraron wallpapers en la URL proporcionada.")
 
-    # Selecciona un índice distinto cada hora
-    hour_index = int(datetime.now(timezone.utc).timestamp() // 3600) % len(candidates)
-    chosen_page = candidates[hour_index]
+    last_page = ""
+    if os.path.exists(STATE_FILE):
+        with open(STATE_FILE, "r", encoding="utf-8") as f:
+            last_page = f.readline().strip()
+
+    available = [c for c in candidates if c != last_page] or candidates
+    chosen_page = random.choice(available)
 
     img_url = extract_direct_image_url(scraper, chosen_page)
     if not img_url:
@@ -83,7 +100,6 @@ def main():
     img_resp = scraper.get(img_url, timeout=30)
     img_resp.raise_for_status()
 
-    # Verifica que sea horizontal (ancho > alto) para no poner fondos verticales en la TV
     with Image.open(BytesIO(img_resp.content)) as img:
         if img.height > img.width:
             raise RuntimeError("La imagen descargada es vertical; omitiendo actualización.")
