@@ -14,6 +14,9 @@ on:
 
 permissions:
   contents: write
+concurrency:
+  group: wall-project-update
+  cancel-in-progress: false
 
 jobs:
   update:
