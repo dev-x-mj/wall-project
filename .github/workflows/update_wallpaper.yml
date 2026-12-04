@@ -33,7 +33,7 @@ jobs:
       - name: Instalar dependencias
         run: pip install -r requirements.txt
 
-      - name: Generar lote de 5 wallpapers
+      - name: Generar lote de wallpapers
         run: python scraper_wallpaper.py
 
       - name: Publicar cambios en el repo
