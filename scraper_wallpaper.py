@@ -14,7 +14,7 @@ CONFIG_FILE = "config.json"
 STATE_FILE = "last_urls.json"
 PLAYLIST_FILE = "playlist.json"
 TARGET_SIZE = (1920, 1080)
-BATCH_SIZE = 5
+BATCH_SIZE = 6
 
 
 def load_config():
@@ -116,10 +116,10 @@ def main():
 
     random.shuffle(fresh_pool)
 
-    # Limpia las imágenes .webp del lote anterior para no acumular peso
+    # Limpia las imágenes del lote anterior para no acumular peso
     for old_file in glob.glob("w_*.jpg") + glob.glob("w_*.webp") + ["current.webp", "current.jpg"]:
         if os.path.exists(old_file):
-             os.remove(old_file)
+            os.remove(old_file)
 
     batch_id = int(time.time())
     saved_files = []
@@ -155,7 +155,7 @@ def main():
     if not saved_files:
         raise RuntimeError("No se pudo descargar ninguna imagen válida en este lote.")
 
-# Formato JSON oficial de Overflight para imágenes estáticas
+    # Formato JSON oficial de Overflight para imágenes estáticas
     base_raw = "https://raw.githubusercontent.com/dev-x-mj/wall-project/main"
     playlist_data = [
         {
@@ -166,12 +166,6 @@ def main():
         }
         for idx, fname in enumerate(saved_files)
     ]
-
-    with open(PLAYLIST_FILE, "w", encoding="utf-8") as f:
-        json.dump(playlist_data, f, indent=2)
-
-    with open(PLAYLIST_FILE, "w", encoding="utf-8") as f:
-        json.dump(playlist_data, f, indent=2)
 
     with open(PLAYLIST_FILE, "w", encoding="utf-8") as f:
         json.dump(playlist_data, f, indent=2)
