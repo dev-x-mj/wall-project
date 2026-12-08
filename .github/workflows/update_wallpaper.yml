@@ -41,5 +41,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add -A
-          git diff --staged --quiet || git commit -m "chore: renovar lote de 5 wallpapers"
+          git diff --staged --quiet || git commit -m "chore: renovar lote de  wallpapers"
           git push
