@@ -5,7 +5,7 @@ import os
 import random
 import re
 import time
-from urllib.parse import quote, urljoin
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlparse, urlunparse
 from bs4 import BeautifulSoup
 import cloudscraper
 from PIL import Image, ImageOps
@@ -15,6 +15,7 @@ STATE_FILE = "last_urls.json"
 PLAYLIST_FILE = "playlist.json"
 TARGET_SIZE = (1920, 1080)
 BATCH_SIZE = 6
+MAX_HISTORY = 120
 
 
 def load_config():
@@ -32,15 +33,51 @@ def fetch_html(scraper, url):
     return resp.text
 
 
+def build_paged_url(base_url, page_num):
+    parsed = urlparse(base_url)
+    query = dict(parse_qsl(parsed.query))
+    query["page"] = str(page_num)
+    return urlunparse(parsed._replace(query=urlencode(query)))
+
+
+def resolve_target_page(scraper, category_url):
+    """Detecta la paginación en la página 1 y devuelve una página aleatoria (o la original si ya trae ?page=)."""
+    parsed = urlparse(category_url)
+    if "page" in dict(parse_qsl(parsed.query)):
+        return category_url, None
+
+    first_html = fetch_html(scraper, category_url)
+    page_numbers = [1]
+
+    for match in re.findall(r"[?&]page=(\d+)", first_html):
+        page_numbers.append(int(match))
+
+    max_page = max(page_numbers)
+    if max_page <= 1:
+        print("Paginación: categoría de 1 sola página.")
+        return category_url, first_html
+
+    chosen_page = random.randint(1, max_page)
+    print(f"Paginación detectada (1..{max_page}) -> Página elegida: {chosen_page}")
+
+    if chosen_page == 1:
+        return category_url, first_html
+
+    paged_url = build_paged_url(category_url, chosen_page)
+    return paged_url, None
+
+
 def get_wallpaper_candidates(scraper, category_url):
-    html = fetch_html(scraper, category_url)
+    target_url, cached_html = resolve_target_page(scraper, category_url)
+    html = cached_html if cached_html is not None else fetch_html(scraper, target_url)
+
     matches = re.findall(r"https?://4kwallpapers\.com/[^\s\"'<>)]+-\d+\.html", html)
     if not matches:
         soup = BeautifulSoup(html, "html.parser")
         for a in soup.select("a[href]"):
             href = a["href"]
             if re.search(r"-\d+\.html$", href):
-                matches.append(urljoin(category_url, href))
+                matches.append(urljoin(target_url, href))
 
     candidates = []
     for full_url in matches:
@@ -48,7 +85,7 @@ def get_wallpaper_candidates(scraper, category_url):
             if full_url not in candidates:
                 candidates.append(full_url)
 
-    return candidates[:30]
+    return candidates
 
 
 def extract_direct_image_url(scraper, page_url):
@@ -102,15 +139,18 @@ def main():
     if not candidates:
         raise RuntimeError("No se encontraron wallpapers en la URL proporcionada.")
 
-    previous_urls = set()
+    previous_urls = []
     if os.path.exists(STATE_FILE):
         with open(STATE_FILE, "r", encoding="utf-8") as f:
             try:
-                previous_urls = set(json.load(f))
+                loaded = json.load(f)
+                if isinstance(loaded, list):
+                    previous_urls = loaded
             except Exception:
-                previous_urls = set()
+                previous_urls = []
 
-    fresh_pool = [c for c in candidates if c not in previous_urls]
+    previous_set = set(previous_urls)
+    fresh_pool = [c for c in candidates if c not in previous_set]
     if len(fresh_pool) < BATCH_SIZE:
         fresh_pool = candidates[:]
 
@@ -170,8 +210,9 @@ def main():
     with open(PLAYLIST_FILE, "w", encoding="utf-8") as f:
         json.dump(playlist_data, f, indent=2)
 
+    updated_history = (previous_urls + used_pages)[-MAX_HISTORY:]
     with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(used_pages, f, indent=2)
+        json.dump(updated_history, f, indent=2)
 
     print(f"Lote completado con {len(saved_files)} imágenes en {PLAYLIST_FILE}.")
 
