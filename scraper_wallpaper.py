@@ -41,7 +41,7 @@ def build_paged_url(base_url, page_num):
 
 
 def resolve_target_page(scraper, category_url):
-    """Detecta la paginación en la página 1 (HTML o Markdown de Jina) y devuelve una página aleatoria."""
+    """Detecta paginación numérica (1..N) o botón 'Load more' y devuelve una página aleatoria."""
     parsed = urlparse(category_url)
     if "page" in dict(parse_qsl(parsed.query)):
         print(f"Paginación fija en URL: {category_url}")
@@ -54,18 +54,32 @@ def resolve_target_page(scraper, category_url):
         page_numbers.append(int(match))
 
     max_page = max(page_numbers)
-    if max_page <= 1:
-        print(f"Paginación: no se detectaron más páginas (max_page={max_page}).")
+
+    # 1. Categorías con barra numérica (ej. /celebrations/christmas/ o /most-popular-4k-wallpapers/)
+    if max_page > 1:
+        chosen_page = random.randint(1, max_page)
+        print(f"Paginación numérica detectada (1..{max_page}) -> Página elegida: {chosen_page}")
+        if chosen_page == 1:
+            return category_url, first_html
+        return build_paged_url(category_url, chosen_page), None
+
+    # 2. Etiquetas con botón "Load more" (ej. /christmas/)
+    if re.search(r"load\s*more", first_html, flags=re.IGNORECASE):
+        chosen_page = random.randint(1, 5)
+        print(f"Botón 'Load more' detectado -> Intentando página: {chosen_page}")
+        if chosen_page > 1:
+            paged_url = build_paged_url(category_url, chosen_page)
+            try:
+                test_html = fetch_html(scraper, paged_url)
+                if re.search(r"-\d+\.html", test_html):
+                    return paged_url, test_html
+            except Exception:
+                pass
+        print("Usando página 1 del listado 'Load more'.")
         return category_url, first_html
 
-    chosen_page = random.randint(1, max_page)
-    print(f"Paginación detectada (1..{max_page}) -> Página elegida: {chosen_page}")
-
-    if chosen_page == 1:
-        return category_url, first_html
-
-    paged_url = build_paged_url(category_url, chosen_page)
-    return paged_url, None
+    print("Paginación: categoría de 1 sola página.")
+    return category_url, first_html
 
 
 def get_wallpaper_candidates(scraper, category_url):
