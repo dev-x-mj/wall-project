@@ -50,7 +50,6 @@ def resolve_target_page(scraper, category_url):
     first_html = fetch_html(scraper, category_url)
     page_numbers = [1]
 
-    # Busca ?page=N, &page=N, /page/N o enlaces tipo [2](...page=2)
     for match in re.findall(r"(?:[?&]page=|/page/)(\d+)", first_html):
         page_numbers.append(int(match))
 
@@ -67,6 +66,50 @@ def resolve_target_page(scraper, category_url):
 
     paged_url = build_paged_url(category_url, chosen_page)
     return paged_url, None
+
+
+def get_wallpaper_candidates(scraper, category_url):
+    target_url, cached_html = resolve_target_page(scraper, category_url)
+    html = cached_html if cached_html is not None else fetch_html(scraper, target_url)
+
+    matches = re.findall(r"https?://4kwallpapers\.com/[^\s\"'<>)]+-\d+\.html", html)
+    if not matches:
+        soup = BeautifulSoup(html, "html.parser")
+        for a in soup.select("a[href]"):
+            href = a["href"]
+            if re.search(r"-\d+\.html$", href):
+                matches.append(urljoin(target_url, href))
+
+    candidates = []
+    for full_url in matches:
+        if "iphone" not in full_url.lower() and "vertical" not in full_url.lower():
+            if full_url not in candidates:
+                candidates.append(full_url)
+
+    return candidates
+
+
+def extract_direct_image_url(scraper, page_url):
+    html = fetch_html(scraper, page_url)
+    direct_links = re.findall(
+        r"https?://4kwallpapers\.com/images/wallpapers/[^\s\"'<>)]+\.(?:jpg|jpeg|png)",
+        html,
+        flags=re.IGNORECASE,
+    )
+    if not direct_links:
+        soup = BeautifulSoup(html, "html.parser")
+        for a in soup.select("a[href*='/images/wallpapers/']"):
+            img_url = urljoin(page_url, a["href"])
+            if img_url.lower().endswith((".jpg", ".jpeg", ".png")):
+                direct_links.append(img_url)
+
+    for preferred in ("1920x1080", "2560x1440", "3840x2160"):
+        for link in direct_links:
+            if preferred in link:
+                return link
+
+    return direct_links[0] if direct_links else None
+
 
 def download_image_bytes(scraper, img_url, referer):
     clean_no_scheme = re.sub(r"^https?://", "", img_url)
