@@ -40,43 +40,64 @@ def build_paged_url(base_url, page_num):
     return urlunparse(parsed._replace(query=urlencode(query)))
 
 
+def extract_page_links(html):
+    return set(re.findall(r"https?://4kwallpapers\.com/[^\s\"'<>)]+-\d+\.html", html))
+
+
 def resolve_target_page(scraper, category_url):
-    """Detecta paginación numérica (1..N) o botón 'Load more' y devuelve una página aleatoria."""
+    """Detecta paginación numérica, atributos JS o sondea ?page=N si r.jina.ai recortó el pie de página."""
     parsed = urlparse(category_url)
     if "page" in dict(parse_qsl(parsed.query)):
         print(f"Paginación fija en URL: {category_url}")
         return category_url, None
 
     first_html = fetch_html(scraper, category_url)
+    first_links = extract_page_links(first_html)
     page_numbers = [1]
 
-    for match in re.findall(r"(?:[?&]page=|/page/)(\d+)", first_html):
-        page_numbers.append(int(match))
+    patterns = [
+        r"(?:[?&]page=|/page/)(\d+)",
+        r"data-page=[\"'](\d+)[\"']",
+        r"(?:total_?pages|max_?page|last_?page)[\"']?\s*[:=]\s*(\d+)",
+    ]
+    for pat in patterns:
+        for match in re.findall(pat, first_html, flags=re.IGNORECASE):
+            val = int(match)
+            if 1 < val <= 500:
+                page_numbers.append(val)
 
     max_page = max(page_numbers)
 
-    # 1. Categorías con barra numérica (ej. /celebrations/christmas/ o /most-popular-4k-wallpapers/)
     if max_page > 1:
         chosen_page = random.randint(1, max_page)
-        print(f"Paginación numérica detectada (1..{max_page}) -> Página elegida: {chosen_page}")
+        print(f"Paginación detectada (1..{max_page}) -> Página elegida: {chosen_page}")
         if chosen_page == 1:
             return category_url, first_html
         return build_paged_url(category_url, chosen_page), None
 
-    # 2. Etiquetas con botón "Load more" (ej. /christmas/)
-    if re.search(r"load\s*more", first_html, flags=re.IGNORECASE):
-        chosen_page = random.randint(1, 5)
-        print(f"Botón 'Load more' detectado -> Intentando página: {chosen_page}")
-        if chosen_page > 1:
-            paged_url = build_paged_url(category_url, chosen_page)
-            try:
-                test_html = fetch_html(scraper, paged_url)
-                if re.search(r"-\d+\.html", test_html):
-                    return paged_url, test_html
-            except Exception:
-                pass
-        print("Usando página 1 del listado 'Load more'.")
-        return category_url, first_html
+    # Sondeo activo cuando r.jina.ai o el scroll infinito ocultan los enlaces de paginación
+    test_p2_url = build_paged_url(category_url, 2)
+    try:
+        p2_html = fetch_html(scraper, test_p2_url)
+        p2_links = extract_page_links(p2_html)
+        if p2_links and p2_links != first_links:
+            candidate_pages = [1, 2] + random.sample(range(3, 15), k=4)
+            random.shuffle(candidate_pages)
+            for cand_page in candidate_pages:
+                if cand_page == 1:
+                    print("Paginación sondeada -> Página elegida: 1")
+                    return category_url, first_html
+                if cand_page == 2:
+                    print("Paginación sondeada -> Página elegida: 2")
+                    return test_p2_url, p2_html
+                cand_url = build_paged_url(category_url, cand_page)
+                cand_html = fetch_html(scraper, cand_url)
+                cand_links = extract_page_links(cand_html)
+                if cand_links and cand_links != first_links:
+                    print(f"Paginación sondeada -> Página elegida: {cand_page}")
+                    return cand_url, cand_html
+    except Exception as e:
+        print(f"Sondeo de paginación omitido: {e}")
 
     print("Paginación: categoría de 1 sola página.")
     return category_url, first_html
@@ -171,7 +192,6 @@ def main():
 
     random.shuffle(fresh_pool)
 
-    # Limpia las imágenes del lote anterior para no acumular peso
     for old_file in glob.glob("w_*.jpg") + glob.glob("w_*.webp") + ["current.webp", "current.jpg"]:
         if os.path.exists(old_file):
             os.remove(old_file)
@@ -210,7 +230,6 @@ def main():
     if not saved_files:
         raise RuntimeError("No se pudo descargar ninguna imagen válida en este lote.")
 
-    # Formato JSON oficial de Overflight para imágenes estáticas
     base_raw = "https://raw.githubusercontent.com/dev-x-mj/wall-project/main"
     playlist_data = [
         {
