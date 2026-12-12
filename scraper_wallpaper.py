@@ -17,20 +17,51 @@ TARGET_SIZE = (1920, 1080)
 BATCH_SIZE = 6
 MAX_HISTORY = 120
 
+URL_ALIASES = {
+    "https://4kwallpapers.com/sci-fi": "https://4kwallpapers.com/sci-fi-wallpapers/",
+    "https://4kwallpapers.com/sci-fi/": "https://4kwallpapers.com/sci-fi-wallpapers/",
+}
+
 
 def load_config():
     if not os.path.exists(CONFIG_FILE):
         return {"category_url": "https://4kwallpapers.com/celebrations/christmas/"}
     with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
+        data = json.load(f)
+    raw_url = data.get("category_url", "").strip()
+    if raw_url in URL_ALIASES:
+        data["category_url"] = URL_ALIASES[raw_url]
+    return data
 
 
 def fetch_html(scraper, url):
-    resp = scraper.get(url, timeout=25)
-    if resp.status_code == 403:
-        resp = scraper.get(f"https://r.jina.ai/{url}", timeout=25)
-    resp.raise_for_status()
-    return resp.text
+    browser_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://4kwallpapers.com/",
+    }
+
+    attempts = [
+        ("Directo", url, browser_headers),
+        ("CodeTabs Proxy", f"https://api.codetabs.com/v1/proxy?quest={quote(url, safe='')}", {}),
+        ("AllOrigins Raw", f"https://api.allorigins.win/raw?url={quote(url, safe='')}", {}),
+        ("CorsProxy", f"https://corsproxy.io/?url={quote(url, safe='')}", {}),
+        ("Jina Reader", f"https://r.jina.ai/{url}", {"X-Return-Format": "html"}),
+    ]
+
+    last_error = None
+    for label, target_url, headers in attempts:
+        try:
+            resp = scraper.get(target_url, headers=headers, timeout=25)
+            if resp.status_code == 200 and len(resp.text) > 500:
+                return resp.text
+            print(f"Fetch ({label}) devolvió HTTP {resp.status_code}, probando siguiente...")
+        except Exception as e:
+            last_error = e
+            print(f"Fetch ({label}) falló ({e}), probando siguiente...")
+
+    raise RuntimeError(f"No se pudo obtener el HTML de {url}. Último error: {last_error}")
 
 
 def build_paged_url(base_url, page_num):
@@ -45,7 +76,7 @@ def extract_page_links(html):
 
 
 def resolve_target_page(scraper, category_url):
-    """Detecta paginación numérica, atributos JS o sondea ?page=N si r.jina.ai recortó el pie de página."""
+    """Detecta paginación numérica, atributos JS o sondea ?page=N."""
     parsed = urlparse(category_url)
     if "page" in dict(parse_qsl(parsed.query)):
         print(f"Paginación fija en URL: {category_url}")
@@ -75,7 +106,6 @@ def resolve_target_page(scraper, category_url):
             return category_url, first_html
         return build_paged_url(category_url, chosen_page), None
 
-    # Sondeo activo cuando r.jina.ai o el scroll infinito ocultan los enlaces de paginación
     test_p2_url = build_paged_url(category_url, 2)
     try:
         p2_html = fetch_html(scraper, test_p2_url)
@@ -173,7 +203,7 @@ def main():
 
     candidates = get_wallpaper_candidates(scraper, category_url)
     if not candidates:
-        raise RuntimeError("No se encontraron wallpapers en la URL proporcionada.")
+        raise RuntimeError(f"No se encontraron wallpapers en {category_url}")
 
     previous_urls = []
     if os.path.exists(STATE_FILE):
