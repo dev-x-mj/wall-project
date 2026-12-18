@@ -22,6 +22,8 @@ URL_ALIASES = {
     "https://4kwallpapers.com/sci-fi/": "https://4kwallpapers.com/sci-fi-wallpapers/",
 }
 
+PREFERRED_FETCH_IDX = 0
+
 
 def load_config():
     if not os.path.exists(CONFIG_FILE):
@@ -35,31 +37,33 @@ def load_config():
 
 
 def fetch_html(scraper, url):
+    global PREFERRED_FETCH_IDX
     browser_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Referer": "https://4kwallpapers.com/",
     }
 
     attempts = [
         ("Directo", url, browser_headers),
-        ("CodeTabs Proxy", f"https://api.codetabs.com/v1/proxy?quest={quote(url, safe='')}", {}),
-        ("AllOrigins Raw", f"https://api.allorigins.win/raw?url={quote(url, safe='')}", {}),
-        ("CorsProxy", f"https://corsproxy.io/?url={quote(url, safe='')}", {}),
-        ("Jina Reader", f"https://r.jina.ai/{url}", {"X-Return-Format": "html"}),
+        ("Jina Reader HTML", f"https://r.jina.ai/{url}", {"X-Return-Format": "html"}),
+        ("Jina Reader Text", f"https://r.jina.ai/{url}", {}),
     ]
 
+    ordered_indices = [PREFERRED_FETCH_IDX] + [i for i in range(len(attempts)) if i != PREFERRED_FETCH_IDX]
+
     last_error = None
-    for label, target_url, headers in attempts:
+    for idx in ordered_indices:
+        label, target_url, headers = attempts[idx]
         try:
-            resp = scraper.get(target_url, headers=headers, timeout=25)
+            resp = scraper.get(target_url, headers=headers, timeout=12)
             if resp.status_code == 200 and len(resp.text) > 500:
+                PREFERRED_FETCH_IDX = idx
                 return resp.text
-            print(f"Fetch ({label}) devolvió HTTP {resp.status_code}, probando siguiente...")
+            print(f"Fetch ({label}) HTTP {resp.status_code} -> siguiente...")
         except Exception as e:
             last_error = e
-            print(f"Fetch ({label}) falló ({e}), probando siguiente...")
+            print(f"Fetch ({label}) error -> siguiente...")
 
     raise RuntimeError(f"No se pudo obtener el HTML de {url}. Último error: {last_error}")
 
@@ -76,7 +80,7 @@ def extract_page_links(html):
 
 
 def resolve_target_page(scraper, category_url):
-    """Detecta paginación numérica, atributos JS o sondea ?page=N."""
+    """Detecta paginación numérica, atributos JS o sondea ?page=N de forma rápida."""
     parsed = urlparse(category_url)
     if "page" in dict(parse_qsl(parsed.query)):
         print(f"Paginación fija en URL: {category_url}")
@@ -111,21 +115,21 @@ def resolve_target_page(scraper, category_url):
         p2_html = fetch_html(scraper, test_p2_url)
         p2_links = extract_page_links(p2_html)
         if p2_links and p2_links != first_links:
-            candidate_pages = [1, 2] + random.sample(range(3, 15), k=4)
-            random.shuffle(candidate_pages)
-            for cand_page in candidate_pages:
-                if cand_page == 1:
-                    print("Paginación sondeada -> Página elegida: 1")
-                    return category_url, first_html
-                if cand_page == 2:
-                    print("Paginación sondeada -> Página elegida: 2")
-                    return test_p2_url, p2_html
-                cand_url = build_paged_url(category_url, cand_page)
-                cand_html = fetch_html(scraper, cand_url)
-                cand_links = extract_page_links(cand_html)
-                if cand_links and cand_links != first_links:
-                    print(f"Paginación sondeada -> Página elegida: {cand_page}")
-                    return cand_url, cand_html
+            cand_page = random.choice([1, 2, 3, 4, 5, 6])
+            if cand_page == 1:
+                print("Paginación sondeada -> Página elegida: 1")
+                return category_url, first_html
+            if cand_page == 2:
+                print("Paginación sondeada -> Página elegida: 2")
+                return test_p2_url, p2_html
+            cand_url = build_paged_url(category_url, cand_page)
+            cand_html = fetch_html(scraper, cand_url)
+            cand_links = extract_page_links(cand_html)
+            if cand_links and cand_links != first_links:
+                print(f"Paginación sondeada -> Página elegida: {cand_page}")
+                return cand_url, cand_html
+            print("Paginación sondeada -> Página elegida: 2")
+            return test_p2_url, p2_html
     except Exception as e:
         print(f"Sondeo de paginación omitido: {e}")
 
@@ -179,16 +183,19 @@ def extract_direct_image_url(scraper, page_url):
 def download_image_bytes(scraper, img_url, referer):
     clean_no_scheme = re.sub(r"^https?://", "", img_url)
     attempts = [
-        ("Directo", img_url, {"Referer": referer}),
         ("Photon CDN", f"https://i0.wp.com/{clean_no_scheme}", {}),
         ("DuckDuckGo Proxy", f"https://external-content.duckduckgo.com/iu/?u={quote(img_url, safe='')}", {}),
+        ("Directo", img_url, {"Referer": referer}),
     ]
 
     for label, target_url, headers in attempts:
-        print(f"Intentando descarga ({label}): {target_url}")
-        resp = scraper.get(target_url, headers=headers, timeout=30)
-        if resp.status_code == 200 and resp.headers.get("Content-Type", "").startswith("image/"):
-            return resp.content
+        print(f"Descargando ({label}): {target_url}")
+        try:
+            resp = scraper.get(target_url, headers=headers, timeout=12)
+            if resp.status_code == 200 and resp.headers.get("Content-Type", "").startswith("image/"):
+                return resp.content
+        except Exception:
+            continue
 
     return None
 
