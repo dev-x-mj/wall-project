@@ -41,13 +41,14 @@ def fetch_html(scraper, url):
     browser_headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
         "Referer": "https://4kwallpapers.com/",
     }
 
     attempts = [
         ("Directo", url, browser_headers),
-        ("Jina Reader HTML", f"https://r.jina.ai/{url}", {"X-Return-Format": "html"}),
-        ("Jina Reader Text", f"https://r.jina.ai/{url}", {}),
+        ("Jina Reader HTML", f"https://r.jina.ai/{url}", {"X-Return-Format": "html", "X-No-Cache": "true"}),
+        ("Jina Reader Text", f"https://r.jina.ai/{url}", {"X-No-Cache": "true"}),
     ]
 
     ordered_indices = [PREFERRED_FETCH_IDX] + [i for i in range(len(attempts)) if i != PREFERRED_FETCH_IDX]
@@ -56,14 +57,19 @@ def fetch_html(scraper, url):
     for idx in ordered_indices:
         label, target_url, headers = attempts[idx]
         try:
-            resp = scraper.get(target_url, headers=headers, timeout=12)
-            if resp.status_code == 200 and len(resp.text) > 500:
+            resp = scraper.get(target_url, headers=headers, timeout=15)
+            text = resp.text or ""
+            if resp.status_code == 200 and len(text) > 500:
                 PREFERRED_FETCH_IDX = idx
-                return resp.text
-            print(f"Fetch ({label}) HTTP {resp.status_code} -> siguiente...")
+                return text
+            if resp.status_code == 200:
+                snippet = " ".join(text.split())[:220]
+                print(f"Fetch ({label}) HTTP 200 pero muy corto ({len(text)} chars): {snippet}")
+            else:
+                print(f"Fetch ({label}) HTTP {resp.status_code} -> siguiente...")
         except Exception as e:
             last_error = e
-            print(f"Fetch ({label}) error -> siguiente...")
+            print(f"Fetch ({label}) error ({e}) -> siguiente...")
 
     raise RuntimeError(f"No se pudo obtener el HTML de {url}. Último error: {last_error}")
 
