@@ -38,35 +38,48 @@ def load_config():
 
 def fetch_html(scraper, url):
     global PREFERRED_FETCH_IDX
-    browser_headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    headers = {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
         "Referer": "https://4kwallpapers.com/",
+        "Upgrade-Insecure-Requests": "1",
     }
 
+    def try_curl_cffi():
+        from curl_cffi import requests as cffi_requests
+        r = cffi_requests.get(url, headers=headers, impersonate="chrome", timeout=15)
+        return r.status_code, r.text or ""
+
+    def try_cloudscraper():
+        r = scraper.get(url, headers=headers, timeout=15)
+        return r.status_code, r.text or ""
+
+    def try_jina():
+        r = scraper.get(
+            f"https://r.jina.ai/{url}",
+            headers={"X-Return-Format": "html", "X-No-Cache": "true"},
+            timeout=15,
+        )
+        return r.status_code, r.text or ""
+
     attempts = [
-        ("Directo", url, browser_headers),
-        ("Jina Reader HTML", f"https://r.jina.ai/{url}", {"X-Return-Format": "html", "X-No-Cache": "true"}),
-        ("Jina Reader Text", f"https://r.jina.ai/{url}", {"X-No-Cache": "true"}),
+        ("curl_cffi (Chrome TLS)", try_curl_cffi),
+        ("cloudscraper", try_cloudscraper),
+        ("Jina Reader HTML", try_jina),
     ]
 
     ordered_indices = [PREFERRED_FETCH_IDX] + [i for i in range(len(attempts)) if i != PREFERRED_FETCH_IDX]
 
     last_error = None
     for idx in ordered_indices:
-        label, target_url, headers = attempts[idx]
+        label, fn = attempts[idx]
         try:
-            resp = scraper.get(target_url, headers=headers, timeout=15)
-            text = resp.text or ""
-            if resp.status_code == 200 and len(text) > 500:
+            status_code, text = fn()
+            if status_code == 200 and len(text) > 500 and "Your request was blocked" not in text:
                 PREFERRED_FETCH_IDX = idx
                 return text
-            if resp.status_code == 200:
-                snippet = " ".join(text.split())[:220]
-                print(f"Fetch ({label}) HTTP 200 pero muy corto ({len(text)} chars): {snippet}")
-            else:
-                print(f"Fetch ({label}) HTTP {resp.status_code} -> siguiente...")
+            snippet = " ".join(text.split())[:180]
+            print(f"Fetch ({label}) HTTP {status_code} ({len(text)} chars): {snippet}")
         except Exception as e:
             last_error = e
             print(f"Fetch ({label}) error ({e}) -> siguiente...")
